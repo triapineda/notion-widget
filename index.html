@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>IG Grid</title>
+<style>
+:root { --gap:2px; --tile-radius:2px; --tile-aspect:1/1; --bg:#000; --fg:#fff; --muted:#9ca3af; }
+*{box-sizing:border-box} html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial}
+.app{max-width:980px;margin:0 auto;padding:12px}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+.toolbar .controls{display:flex;gap:6px;align-items:center}
+.toolbar button{appearance:none;border:0;padding:8px 12px;border-radius:12px;background:#262626;color:#fff;font-weight:600;cursor:pointer}
+.toolbar button:hover{filter:brightness(1.15)}
+.input{display:flex;align-items:center;gap:8px;background:#111;border:1px solid #333;border-radius:12px;padding:6px 8px;min-width:280px}
+.input input{flex:1;min-width:200px;background:transparent;border:0;color:#fff;outline:none}
+.hint{color:var(--muted);font-size:12px;margin-top:4px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:var(--gap)}
+.tile{position:relative;width:100%;aspect-ratio:var(--tile-aspect);border-radius:var(--tile-radius);overflow:hidden;background:#111;outline:none}
+.tile a,.tile .no-link{display:block;width:100%;height:100%}
+.tile img{width:100%;height:100%;object-fit:cover;object-position:center;display:block;user-select:none;-webkit-user-drag:none}
+.tile:focus-visible{outline:2px solid #3b82f6}
+.error{color:#f87171;padding:12px;background:#1a0b0b;border:1px solid #7f1d1d;border-radius:10px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0}
+</style></head>
+<body>
+<div class="app">
+  <div class="toolbar">
+    <div class="controls">
+      <button id="aspectBtn" aria-label="Toggle aspect ratio" title="Toggle aspect ratio">Square</button>
+      <button id="refreshBtn" aria-label="Refresh feed" title="Refresh feed">Refresh</button>
+    </div>
+    <div class="input" title="API endpoint">
+      <label class="sr-only" for="endpoint">Endpoint</label>
+      <input id="endpoint" placeholder="Endpoint" />
+      <button id="useBtn" title="Use endpoint">Use</button>
+    </div>
+  </div>
+  <div class="hint">Leave endpoint blank to use <code>/api/posts</code> on this domain — returns demo posts if Notion env vars are missing.</div>
+  <div id="grid" class="grid" aria-live="polite" aria-busy="false"></div>
+</div>
+<script>
+(function(){
+  const grid = document.getElementById('grid');
+  const refreshBtn = document.getElementById('refreshBtn');
+  const aspectBtn = document.getElementById('aspectBtn');
+  const endpointInput = document.getElementById('endpoint');
+  const useBtn = document.getElementById('useBtn');
+
+  function resolveDefaultEndpoint() {
+    const qp = new URLSearchParams(location.search).get('endpoint');
+    if (qp) return qp;
+    const saved = localStorage.getItem('ig_endpoint');
+    if (saved) return saved;
+    return location.origin + '/api/posts';
+  }
+
+  let endpoint = resolveDefaultEndpoint();
+  endpointInput.value = endpoint;
+
+  let aspect = localStorage.getItem('ig_aspect') || 'square';
+  function applyAspect(){
+    const isSquare = aspect === 'square';
+    document.documentElement.style.setProperty('--tile-aspect', isSquare ? '1 / 1' : '4 / 5');
+    aspectBtn.textContent = isSquare ? 'Square' : '4:5';
+    aspectBtn.title = 'Current: ' + (isSquare ? 'Square' : '4:5');
+  }
+  aspectBtn.addEventListener('click', () => {
+    aspect = aspect === 'square' ? 'fourfive' : 'square';
+    localStorage.setItem('ig_aspect', aspect);
+    applyAspect();
+  });
+
+  useBtn.addEventListener('click', () => {
+    endpoint = endpointInput.value.trim() || (location.origin + '/api/posts');
+    localStorage.setItem('ig_endpoint', endpoint);
+    fetchFeed();
+  });
+
+  async function fetchFeed(){
+    grid.setAttribute('aria-busy', 'true');
+    grid.innerHTML = '';
+    try{
+      const res = await fetch(endpoint, { method: 'GET' });
+      if (!res.ok) throw new Error('HTTP ' + res.status + ' from ' + endpoint);
+      const json = await res.json();
+      const posts = Array.isArray(json.posts) ? json.posts : [];
+      if (!posts.length) {
+        const e = document.createElement('div');
+        e.className = 'error';
+        e.textContent = 'No posts returned. If you are using Notion, check env vars and property names.';
+        grid.appendChild(e);
+      } else {
+        posts.forEach((p)=>{
+          const tile = document.createElement('div');
+          tile.className = 'tile';
+          const content = p.link ? document.createElement('a') : document.createElement('div');
+          if (p.link) { content.href = p.link; content.target = '_blank'; content.rel = 'noopener noreferrer'; }
+          else { content.className = 'no-link'; }
+          const img = document.createElement('img');
+          img.loading = 'lazy'; img.alt = 'Post image'; img.src = p.image;
+          content.appendChild(img);
+          tile.appendChild(content);
+          grid.appendChild(tile);
+        });
+      }
+    }catch(err){
+      const e = document.createElement('div');
+      e.className = 'error';
+      e.textContent = 'Failed to load feed. ' + (err && err.message ? err.message : err);
+      grid.appendChild(e);
+      console.error(err);
+    }finally{
+      grid.setAttribute('aria-busy','false');
+    }
+  }
+
+  refreshBtn.addEventListener('click', fetchFeed);
+  applyAspect();
+  fetchFeed();
+})();
+</script>
+</body></html>
